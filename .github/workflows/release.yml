@@ -126,7 +126,9 @@ jobs:
         id: prev_tag
         shell: bash
         run: |
-          PREV_TAG=$(git tag -l 'v*' | grep -v -- '-nightly$' | sort -V | tail -n 1)
+          # grep exits 1 when every tag is a nightly; under pipefail that would fail the step, while
+          # "no previous release" is a valid answer (the notes then cover the whole history).
+          PREV_TAG=$(git tag -l 'v*' | { grep -v -- '-nightly$' || true; } | sort -V | tail -n 1)
           echo "Previous non-nightly tag: ${PREV_TAG:-<none>}"
           echo "previous_tag=$PREV_TAG" >> "$GITHUB_OUTPUT"
 
