@@ -36,7 +36,15 @@ Task Analyze {
     }
 }
 
-Task Build -depends Analyze {
+# The T-SQL parser is fetched, verified, into the source folder (gitignored), where source-mode
+# tests and the mutation sandbox load it. Every task that runs or mutates the source depends on it.
+Task BundleDependency {
+    "Bundle verified dependencies" | Write-Host -ForegroundColor Magenta
+    & (Join-Path $PSScriptRoot -ChildPath "Update-DependencyLock.ps1") -Check
+    & (Join-Path $PSScriptRoot -ChildPath "Get-BundledDependency.ps1") -Destination $ModuleSource
+}
+
+Task Build -depends Analyze, BundleDependency {
 
     $FormattingSettings = @{
         IncludeRules = @("PSPlaceOpenBrace", "PSUseConsistentIndentation", "PsAvoidUsingCmdletAliases", "PSUseConsistentWhitespace", "PSAlignAssignmentStatement", "PSPlaceCloseBrace")
@@ -257,11 +265,8 @@ Task Build -depends Analyze {
     "Module psm1 output file: {0}" -f $OutputDirFile | Write-Host -ForegroundColor Magenta
     $ModuleContent | Out-File -FilePath $OutputDirFile -Encoding UTF8 -Force
 
-    # The T-SQL parser ships inside the package. It is fetched into the source folder (gitignored),
-    # where source-mode tests and the mutation sandbox load it, then copied into the package.
-    "Bundle verified dependencies" | Write-Host -ForegroundColor Magenta
-    & (Join-Path $PSScriptRoot -ChildPath "Update-DependencyLock.ps1") -Check
-    & (Join-Path $PSScriptRoot -ChildPath "Get-BundledDependency.ps1") -Destination $ModuleSource
+    # The T-SQL parser ships inside the package: BundleDependency put it in the source folder, and
+    # it is copied from there into the package.
     $LibOutput = Join-Path -Path $OutputDir -ChildPath 'lib'
     if (Test-Path -LiteralPath $LibOutput) {
         Remove-Item -LiteralPath $LibOutput -Recurse -Force
@@ -472,7 +477,7 @@ Task QualityChanged -precondition { $PSVersionTable.PSVersion -ge [version]'7.4'
 # Weekly lane (.github/workflows/quality-weekly.yml): holds the whole tree to the bar. One result per
 # gate - complexity, mutation, build module pins - in buildoutput\quality\weekly.json, from which the
 # workflow opens, updates or closes one issue per gate.
-Task QualityFull -precondition { $PSVersionTable.PSVersion -ge [version]'7.4' } {
+Task QualityFull -depends BundleDependency -precondition { $PSVersionTable.PSVersion -ge [version]'7.4' } {
     New-Item -Path $QualityOutputDir -ItemType Directory -Force | Out-Null
     $Setting = Get-QualityGateSetting -Path $QualityGateSettingPath
 
